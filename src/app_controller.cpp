@@ -342,6 +342,24 @@ void AppController::completeShutdown()
 
 bool AppController::validateSecuritySettings(const seb::settings::AppSettings &settings, QString *error)
 {
+    // Like SEB on Windows and macOS, offer to close prohibited applications instead of only refusing to start.
+    const QStringList running = security_->runningProhibitedApplications(settings.Applications);
+    if (!running.isEmpty()) {
+        const auto answer = QMessageBox::question(
+            runtimeWindow_ ? static_cast<QWidget *>(runtimeWindow_.get()) : static_cast<QWidget *>(mainWindow_),
+            QStringLiteral("Close prohibited applications"),
+            QStringLiteral("These applications are not allowed during this exam and must be closed:\n\n%1\n\n"
+                           "Unsaved work in them may be lost. Close them now?").arg(running.join(QStringLiteral("\n"))),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+        if (answer == QMessageBox::Yes) {
+            const QStringList remaining = security_->terminateProhibitedApplications(settings.Applications);
+            if (!remaining.isEmpty()) {
+                if (error) *error = QStringLiteral("These prohibited applications could not be closed: %1. Close them yourself and try again.")
+                    .arg(remaining.join(QStringLiteral(", ")));
+                return false;
+            }
+        }
+    }
     return security_->validateSettings(settings, error);
 }
 

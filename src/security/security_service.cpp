@@ -9,6 +9,9 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThread>
+#include <csignal>
+#include <QElapsedTimer>
+#include <QSet>
 #include <unistd.h>
 
 namespace seb::security {
@@ -103,9 +106,63 @@ QString normalizedProgramName(const QString &name)
     if (base.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)) base.chop(4);
     return base.toLower();
 }
+
+// Safe Exam Browser itself and the processes that started it (shell, kiosk compositor) are never prohibited.
+QSet<qint64> ownAncestry()
+{
+    QSet<qint64> pids{getpid()};
+    qint64 pid = getpid();
+    for (int depth = 0; pid > 1 && depth < 64; ++depth) {
+        QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
+        if (!stat.open(QIODevice::ReadOnly)) break;
+        const QByteArray data = stat.readAll();
+        const QList<QByteArray> fields = data.mid(data.lastIndexOf(')') + 2).split(' ');
+        pid = fields.size() > 1 ? fields.at(1).toLongLong() : 0;
+        if (pid > 0) pids.insert(pid);
+    }
+    return pids;
 }
 
-QStringList SecurityService::detectProhibitedProcesses(const seb::settings::applications::ApplicationSettings &settings) const
+bool processExists(qint64 pid)
+{
+    QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
+    if (!stat.open(QIODevice::ReadOnly)) return false;
+    const QByteArray data = stat.readAll();
+    const int end = data.lastIndexOf(')');
+    return end < 0 || data.size() <= end + 2 || data.at(end + 2) != 'Z'; // Zombies have already exited.
+}
+}
+
+QStringList SecurityService::runningProhibitedApplications(const seb::settings::applications::ApplicationSettings &settings) const
+{
+    QStringList names;
+    for (const auto &name : findProhibitedProcesses(settings)) if (!names.contains(name)) names.append(name);
+    return names;
+}
+
+QStringList SecurityService::terminateProhibitedApplications(const seb::settings::applications::ApplicationSettings &settings, int graceMs) const
+{
+    const auto processes = findProhibitedProcesses(settings);
+    if (processes.isEmpty()) return {};
+    for (auto it = processes.cbegin(); it != processes.cend(); ++it) ::kill(pid_t(it.key()), SIGTERM);
+    const auto waitForExit = [&processes](int timeoutMs) {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < timeoutMs) {
+            bool remaining = false;
+            for (auto it = processes.cbegin(); it != processes.cend() && !remaining; ++it) remaining = processExists(it.key());
+            if (!remaining) return;
+            QThread::msleep(100);
+        }
+    };
+    waitForExit(graceMs);
+    for (auto it = processes.cbegin(); it != processes.cend(); ++it)
+        if (processExists(it.key())) ::kill(pid_t(it.key()), SIGKILL);
+    waitForExit(1000);
+    return runningProhibitedApplications(settings);
+}
+
+QMap<qint64, QString> SecurityService::findProhibitedProcesses(const seb::settings::applications::ApplicationSettings &settings) const
 {
     QStringList prohibited;
     QList<QRegularExpression> patterns;
@@ -126,12 +183,13 @@ QStringList SecurityService::detectProhibitedProcesses(const seb::settings::appl
         for (const auto &pattern : patterns) if (pattern.match(name).hasMatch()) return true;
         return false;
     };
-    QStringList detected;
+    QMap<qint64, QString> detected;
+    const QSet<qint64> own = ownAncestry();
     const QDir proc(QStringLiteral("/proc"));
     for (const auto &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         bool valid = false;
         const auto number = pid.toLongLong(&valid);
-        if (!valid || number <= 0 || number == getpid()) continue;
+        if (!valid || number <= 0 || own.contains(number)) continue;
         const QString executable = QFileInfo(QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget();
         if (executable.isEmpty()) continue;
         QString path = executable;
@@ -141,7 +199,7 @@ QStringList SecurityService::detectProhibitedProcesses(const seb::settings::appl
         QFile commFile(QStringLiteral("/proc/%1/comm").arg(pid));
         const QString comm = commFile.open(QIODevice::ReadOnly) ? QString::fromUtf8(commFile.readAll()).trimmed() : QString();
         const QString match = isProhibited(name) ? name : (isProhibited(comm) ? comm : QString());
-        if (!match.isEmpty() && !detected.contains(match)) detected.append(match);
+        if (!match.isEmpty() && processExists(number)) detected.insert(number, match);
     }
     return detected;
 }
@@ -178,7 +236,7 @@ bool SecurityService::validateSettings(const seb::settings::AppSettings &setting
         QStandardPaths::findExecutable(QStringLiteral("systemd-inhibit")).isEmpty())
         return reject(error, QStringLiteral("This exam requires the display and system to stay awake, but systemd-inhibit is unavailable."));
     if (!validateDisplay(settings.Display, error)) return false;
-    const QStringList running = detectProhibitedProcesses(settings.Applications);
+    const QStringList running = runningProhibitedApplications(settings.Applications);
     if (!running.isEmpty())
         return reject(error, QStringLiteral("Prohibited applications are running: %1. Close them before starting this exam.").arg(running.join(QStringLiteral(", "))));
     return true;
@@ -272,8 +330,13 @@ void SecurityService::performCheck()
     else if (!validateDisplay(display_, &error)) {
         if (error.isEmpty()) error = QStringLiteral("Display configuration validation failed.");
     }
-    else if (const QStringList started = detectProhibitedProcesses(applications_); !started.isEmpty())
-        error = QStringLiteral("A prohibited application was started: %1.").arg(started.join(QStringLiteral(", ")));
+    else if (const QStringList started = runningProhibitedApplications(applications_); !started.isEmpty()) {
+        // Like SEB on Windows and macOS, close the application and continue the exam.
+        qWarning().noquote() << "Closing prohibited application started during the exam:" << started.join(QStringLiteral(", "));
+        const QStringList survivors = terminateProhibitedApplications(applications_, 1000);
+        if (!survivors.isEmpty())
+            error = QStringLiteral("A prohibited application was started and could not be closed: %1.").arg(survivors.join(QStringLiteral(", ")));
+    }
     else if (kioskRequired_ && !LinuxKiosk::sessionActive(kiosk_, &error)) {
         if (error.isEmpty()) error = QStringLiteral("The exam session is no longer the active session on this computer.");
     }
