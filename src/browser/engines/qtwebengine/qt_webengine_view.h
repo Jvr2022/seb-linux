@@ -55,6 +55,7 @@ public:
     const contracts::IWebView::FileSelectionDelegate& fileSelectionDelegate() const { return fileSelectionDelegate_; }
 
 private:
+    bool mediaCaptureAllowed(bool audio, bool video, bool screen) const;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
     QWebEngineView *view_ = nullptr;

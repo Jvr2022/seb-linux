@@ -70,6 +70,9 @@ void BrowserDataMapper::map(const QString &key, const QVariant &value, seb::sett
     else if (key == keys::Browser::AllowPrint) browser.AllowPrint = boolean(value, browser.AllowPrint);
     else if (key == keys::Browser::AllowSpellChecking) browser.AllowSpellChecking = boolean(value, browser.AllowSpellChecking);
     else if (key == keys::Browser::AllowUploads) browser.AllowUploads = boolean(value, browser.AllowUploads);
+    else if (key == keys::Browser::AllowCameraCapture) browser.AllowCameraCapture = boolean(value, browser.AllowCameraCapture);
+    else if (key == keys::Browser::AllowMicrophoneCapture) browser.AllowMicrophoneCapture = boolean(value, browser.AllowMicrophoneCapture);
+    else if (key == keys::Browser::AllowScreenCapture) browser.AllowScreenCapture = boolean(value, browser.AllowScreenCapture);
     else if (key == keys::Browser::ExamKeySalt && isByteArray(value)) browser.BrowserExamKeySalt = value.toByteArray();
     else if (key == keys::Browser::DeleteCacheOnShutdown) browser.DeleteCacheOnShutdown = boolean(value, browser.DeleteCacheOnShutdown);
     else if (key == keys::Browser::DeleteCookiesOnShutdown) browser.DeleteCookiesOnShutdown = boolean(value, browser.DeleteCookiesOnShutdown);
