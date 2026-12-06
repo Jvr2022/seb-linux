@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QTimerEvent>
 #include "settings/AppSettings.h"
+#include "security/linux_kiosk.h"
 
 namespace seb::security {
 
@@ -29,7 +30,12 @@ protected:
 signals:
     void secureViolationDetected(const QString &reason);
 
+private slots:
+    void handleLoginSessionChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
+
 private:
+    static bool requiresKiosk(const seb::settings::AppSettings &settings);
+    void reportViolation(const QString &reason);
     void performCheck();
     bool validateDisplay(const seb::settings::monitoring::DisplaySettings &settings, QString *error) const;
     QStringList detectProhibitedProcesses(const seb::settings::applications::ApplicationSettings &settings) const;
@@ -38,6 +44,8 @@ private:
     seb::settings::applications::ApplicationSettings applications_;
     bool alwaysOnRequired_ = false;
     bool violationReported_ = false;
+    bool kioskRequired_ = false;
+    KioskEnvironment kiosk_;
     int timerId_ = -1;
     QProcess idleInhibitor_;
 };

@@ -1,5 +1,6 @@
 #include "security_service.h"
 
+#include <QDBusConnection>
 #include <QFile>
 #include <QDir>
 #include <QFileInfo>
@@ -125,10 +126,12 @@ bool SecurityService::validateSettings(const seb::settings::AppSettings &setting
          settings.Service.DisableSignout || settings.Service.DisableTaskManager || settings.Service.DisableVmwareOverlay ||
          settings.Service.DisableWindowsUpdate || settings.Service.SetVmwareConfiguration))
         return reject(error, QStringLiteral("This exam requests privileged system restrictions that the Linux client cannot apply or restore."));
-    if (settings.Security.KioskMode != seb::settings::security::KioskMode::None)
-        return reject(error, QStringLiteral("This exam requires Windows kiosk mode. Linux cannot create an isolated desktop or disable and restore the desktop shell, so the exam cannot start securely."));
-    if (!settings.Security.AllowWindowCapture)
-        return reject(error, QStringLiteral("This exam prohibits screen capture or sharing. Linux desktop environments do not provide a portable SEB control to enforce this setting."));
+    if (requiresKiosk(settings)) {
+        const KioskEnvironment kiosk = LinuxKiosk::detect();
+        if (!kiosk.verified)
+            return reject(error, QStringLiteral("This exam requires an isolated exam desktop that blocks other applications and screen capture. "
+                "Log in on a text console (for example Ctrl+Alt+F3) and start the exam with safe-exam-browser-kiosk. Reason: %1").arg(kiosk.reason));
+    }
     if (settings.Security.DisableSessionChangeLockScreen)
         return reject(error, QStringLiteral("This exam requires control of the session-change lock screen, which is unavailable on Linux."));
     if ((settings.Display.AlwaysOn || settings.System.AlwaysOn) &&
@@ -148,6 +151,15 @@ bool SecurityService::configure(const seb::settings::AppSettings &settings, QStr
     applications_ = settings.Applications;
     alwaysOnRequired_ = display_.AlwaysOn || settings.System.AlwaysOn;
     violationReported_ = false;
+    kioskRequired_ = requiresKiosk(settings);
+    if (kioskRequired_) {
+        kiosk_ = LinuxKiosk::detect();
+        if (!kiosk_.verified) return reject(error, QStringLiteral("The isolated exam desktop could not be verified: %1").arg(kiosk_.reason));
+        // React immediately when the exam session stops being the active session, instead of waiting for the next check.
+        QDBusConnection::systemBus().connect(QStringLiteral("org.freedesktop.login1"), kiosk_.logindSessionPath,
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
+            this, SLOT(handleLoginSessionChanged(QString,QVariantMap,QStringList)));
+    }
     if (alwaysOnRequired_) {
         const QString executable = QStandardPaths::findExecutable(QStringLiteral("systemd-inhibit"));
         if (executable.isEmpty()) return reject(error, QStringLiteral("Unable to keep the Linux session awake because systemd-inhibit is unavailable."));
@@ -169,9 +181,35 @@ void SecurityService::startMonitoring()
     if (timerId_ == -1) timerId_ = startTimer(5000);
 }
 
+bool SecurityService::requiresKiosk(const seb::settings::AppSettings &settings)
+{
+    return settings.Security.KioskMode != seb::settings::security::KioskMode::None || !settings.Security.AllowWindowCapture;
+}
+
+void SecurityService::handleLoginSessionChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated)
+{
+    if (interface != QStringLiteral("org.freedesktop.login1.Session")) return;
+    if ((changed.contains(QStringLiteral("Active")) && !changed.value(QStringLiteral("Active")).toBool()) ||
+        invalidated.contains(QStringLiteral("Active")))
+        performCheck();
+}
+
+void SecurityService::reportViolation(const QString &reason)
+{
+    if (violationReported_) return;
+    violationReported_ = true;
+    emit secureViolationDetected(reason);
+}
+
 void SecurityService::stopMonitoring()
 {
     if (timerId_ != -1) { killTimer(timerId_); timerId_ = -1; }
+    if (kioskRequired_ && !kiosk_.logindSessionPath.isEmpty()) {
+        QDBusConnection::systemBus().disconnect(QStringLiteral("org.freedesktop.login1"), kiosk_.logindSessionPath,
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
+            this, SLOT(handleLoginSessionChanged(QString,QVariantMap,QStringList)));
+    }
+    kioskRequired_ = false;
     if (idleInhibitor_.state() != QProcess::NotRunning) {
         idleInhibitor_.terminate();
         if (!idleInhibitor_.waitForFinished(1000)) {
@@ -194,10 +232,15 @@ void SecurityService::performCheck()
         if (error.isEmpty()) error = QStringLiteral("Display configuration validation failed.");
     }
     else if (!detectProhibitedProcesses(applications_).isEmpty()) error = QStringLiteral("A prohibited application was started.");
-    if (!error.isEmpty()) {
-        violationReported_ = true;
-        emit secureViolationDetected(error);
+    else if (kioskRequired_ && !LinuxKiosk::sessionActive(kiosk_, &error)) {
+        if (error.isEmpty()) error = QStringLiteral("The exam session is no longer the active session on this computer.");
     }
+    else if (kioskRequired_) {
+        const QStringList clients = LinuxKiosk::foreignClients(kiosk_, &error);
+        if (error.isEmpty() && !clients.isEmpty())
+            error = QStringLiteral("Another program connected to the exam desktop: %1.").arg(clients.join(QStringLiteral(", ")));
+    }
+    if (!error.isEmpty()) reportViolation(error);
 }
 
 void SecurityService::timerEvent(QTimerEvent *event)
