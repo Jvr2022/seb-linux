@@ -299,6 +299,18 @@ void QtWebEngineWebView::configureBrowser(
             view_->page()->scripts().insert(script);
         }
     }
+    if (settings.AllowCameraCapture && settings.AllowMicrophoneCapture) {
+        QFile source(QStringLiteral(":/browser/content/MediaCapture.js"));
+        if (source.open(QIODevice::ReadOnly)) {
+            QWebEngineScript script;
+            script.setName(QStringLiteral("seb-media-capture"));
+            script.setSourceCode(QString::fromUtf8(source.readAll()));
+            script.setInjectionPoint(QWebEngineScript::DocumentCreation);
+            script.setWorldId(QWebEngineScript::MainWorld);
+            script.setRunsOnSubFrames(true);
+            view_->page()->scripts().insert(script);
+        }
+    }
 }
 
 void QtWebEngineWebView::initializeClipboard(seb::browser::Clipboard *clipboard)
