@@ -1,0 +1,35 @@
+#!/bin/sh
+# Starts Safe Exam Browser on an isolated exam desktop: the cage kiosk compositor drives the
+# display directly and runs Safe Exam Browser as its only application.
+#
+# Run it from a text console (for example Ctrl+Alt+F3 and log in), not from a desktop session.
+# Usage: safe-exam-browser-kiosk /path/to/exam.seb | sebs://example.org/exam.seb
+set -eu
+
+if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
+    echo "safe-exam-browser-kiosk must be started from a text console, not from inside a desktop session." >&2
+    echo "Press Ctrl+Alt+F3, log in, and run it again." >&2
+    exit 1
+fi
+
+if ! command -v cage >/dev/null 2>&1; then
+    echo "The cage kiosk compositor is not installed (Arch: pacman -S cage, Debian/Ubuntu: apt install cage)." >&2
+    exit 1
+fi
+
+seb="${SEB_BINARY:-$(dirname "$(readlink -f "$0")")/safe-exam-browser}"
+if [ ! -x "$seb" ]; then
+    seb="$(command -v safe-exam-browser || true)"
+fi
+if [ -z "$seb" ] || [ ! -x "$seb" ]; then
+    echo "safe-exam-browser was not found next to this script or in PATH." >&2
+    exit 1
+fi
+
+# Wayland only: an X11 server would let other programs read the screen.
+unset DISPLAY XCURSOR_PATH
+export QT_QPA_PLATFORM=wayland
+export GDK_BACKEND=wayland
+
+# cage keeps VT switching disabled unless it is given -s; -d asks clients not to draw decorations.
+exec cage -d -- "$seb" "$@"

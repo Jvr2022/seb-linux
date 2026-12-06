@@ -62,6 +62,31 @@ Or use a link:
 ./safe-exam-browser-qt-x86_64.AppImage sebs://exam-link.seb
 ```
 
+### Exams that require kiosk mode or block screen capture
+
+Many exam configurations require Safe Exam Browser to run on its own desktop
+(`createNewDesktop`), forbid screen capture (`allowWindowCapture = false`) or
+ask for cursor verification. On Linux these exams only start on an isolated exam
+desktop provided by the [cage](https://github.com/cage-kiosk/cage) kiosk compositor:
+
+1. Install cage (`pacman -S cage` or `apt install cage`).
+2. Switch to a text console (for example `Ctrl+Alt+F3`) and log in.
+3. Start the exam:
+
+   ```bash
+   safe-exam-browser-kiosk /path/to/my-exam.seb
+   ```
+
+Safe Exam Browser checks that cage drives the display directly (not nested in
+another desktop), that cage was started without VT switching (`-s`) and that no
+other program is connected to it. If another program connects or the exam
+session stops being the active session, the exam is ended.
+
+Cursor verification requires a cursor theme from a root-owned system directory
+(for example `/usr/share/icons`). Cursor themes in `~/.icons`,
+`~/.local/share/icons` or `~/.cursors`, including a `default` theme there, and a
+custom `XCURSOR_PATH` are rejected.
+
 ## Troubleshooting & Support
 
 If you run the app and see a message saying

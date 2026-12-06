@@ -470,6 +470,7 @@ target_link_libraries(safe-exam-browser PRIVATE ${LIBSECRET_LIBRARIES})
 include(GNUInstallDirs)
 
 install(TARGETS safe-exam-browser RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(PROGRAMS packaging/linux/safe-exam-browser-kiosk DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES packaging/linux/safe-exam-browser.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES packaging/linux/safe-exam-browser.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages)
 install(FILES packaging/linux/safe-exam-browser.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
