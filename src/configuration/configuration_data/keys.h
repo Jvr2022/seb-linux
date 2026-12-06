@@ -4,6 +4,7 @@
 
 namespace seb::configuration::configuration_data::keys {
 
+inline constexpr int MACOS = 0;
 inline constexpr int WINDOWS = 1;
 
 namespace Applications {

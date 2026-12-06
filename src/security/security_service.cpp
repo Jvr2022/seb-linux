@@ -88,12 +88,44 @@ bool SecurityService::validateDisplay(const seb::settings::monitoring::DisplaySe
     return true;
 }
 
+namespace {
+// Core Linux programs whose names collide with prohibited applications of other platforms
+// (for example the macOS documentation browser "Dash" and the dash shell).
+const QStringList kSystemProgramNames{
+    QStringLiteral("sh"), QStringLiteral("dash"), QStringLiteral("bash"), QStringLiteral("zsh"), QStringLiteral("fish"),
+    QStringLiteral("systemd"), QStringLiteral("dbus-daemon"), QStringLiteral("dbus-broker"), QStringLiteral("pipewire"),
+    QStringLiteral("wireplumber"), QStringLiteral("cage"), QStringLiteral("xwayland")};
+
+// Windows names end in .exe and macOS names may contain wildcards; Linux program names have neither.
+QString normalizedProgramName(const QString &name)
+{
+    QString base = name.section(QLatin1Char('\\'), -1).section(QLatin1Char('/'), -1).trimmed();
+    if (base.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)) base.chop(4);
+    return base.toLower();
+}
+}
+
 QStringList SecurityService::detectProhibitedProcesses(const seb::settings::applications::ApplicationSettings &settings) const
 {
     QStringList prohibited;
-    for (const auto &rule : settings.Blacklist)
-        if (!rule.ExecutableName.isEmpty()) prohibited.append(QFileInfo(rule.ExecutableName).fileName());
-    if (prohibited.isEmpty()) return {};
+    QList<QRegularExpression> patterns;
+    for (const auto &rule : settings.Blacklist) {
+        for (const auto &name : {rule.ExecutableName, rule.OriginalName}) {
+            const QString normalized = normalizedProgramName(name);
+            if (normalized.isEmpty() || kSystemProgramNames.contains(normalized)) continue;
+            if (normalized.contains(QLatin1Char('*')))
+                patterns.append(QRegularExpression(QRegularExpression::wildcardToRegularExpression(normalized, QRegularExpression::UnanchoredWildcardConversion).prepend(QLatin1Char('^')).append(QLatin1Char('$'))));
+            else if (!prohibited.contains(normalized)) prohibited.append(normalized);
+        }
+    }
+    if (prohibited.isEmpty() && patterns.isEmpty()) return {};
+    const auto isProhibited = [&](const QString &candidate) {
+        const QString name = candidate.toLower();
+        if (name.isEmpty() || kSystemProgramNames.contains(name)) return false;
+        if (prohibited.contains(name)) return true;
+        for (const auto &pattern : patterns) if (pattern.match(name).hasMatch()) return true;
+        return false;
+    };
     QStringList detected;
     const QDir proc(QStringLiteral("/proc"));
     for (const auto &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -105,7 +137,11 @@ QStringList SecurityService::detectProhibitedProcesses(const seb::settings::appl
         QString path = executable;
         if (path.endsWith(QStringLiteral(" (deleted)")) && !QFileInfo::exists(path)) path.chop(10);
         const QString name = QFileInfo(path).fileName();
-        if (prohibited.contains(name, Qt::CaseInsensitive) && !detected.contains(name)) detected.append(name);
+        // The kernel's short process name catches programs started through a wrapper or symlink.
+        QFile commFile(QStringLiteral("/proc/%1/comm").arg(pid));
+        const QString comm = commFile.open(QIODevice::ReadOnly) ? QString::fromUtf8(commFile.readAll()).trimmed() : QString();
+        const QString match = isProhibited(name) ? name : (isProhibited(comm) ? comm : QString());
+        if (!match.isEmpty() && !detected.contains(match)) detected.append(match);
     }
     return detected;
 }
@@ -142,8 +178,9 @@ bool SecurityService::validateSettings(const seb::settings::AppSettings &setting
         QStandardPaths::findExecutable(QStringLiteral("systemd-inhibit")).isEmpty())
         return reject(error, QStringLiteral("This exam requires the display and system to stay awake, but systemd-inhibit is unavailable."));
     if (!validateDisplay(settings.Display, error)) return false;
-    if (!detectProhibitedProcesses(settings.Applications).isEmpty())
-        return reject(error, QStringLiteral("Prohibited applications are running. Close them before starting this exam."));
+    const QStringList running = detectProhibitedProcesses(settings.Applications);
+    if (!running.isEmpty())
+        return reject(error, QStringLiteral("Prohibited applications are running: %1. Close them before starting this exam.").arg(running.join(QStringLiteral(", "))));
     return true;
 }
 
@@ -235,7 +272,8 @@ void SecurityService::performCheck()
     else if (!validateDisplay(display_, &error)) {
         if (error.isEmpty()) error = QStringLiteral("Display configuration validation failed.");
     }
-    else if (!detectProhibitedProcesses(applications_).isEmpty()) error = QStringLiteral("A prohibited application was started.");
+    else if (const QStringList started = detectProhibitedProcesses(applications_); !started.isEmpty())
+        error = QStringLiteral("A prohibited application was started: %1.").arg(started.join(QStringLiteral(", ")));
     else if (kioskRequired_ && !LinuxKiosk::sessionActive(kiosk_, &error)) {
         if (error.isEmpty()) error = QStringLiteral("The exam session is no longer the active session on this computer.");
     }
