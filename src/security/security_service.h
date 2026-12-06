@@ -21,9 +21,7 @@ public:
     bool configure(const seb::settings::AppSettings &settings, QString *error = nullptr);
     bool isVirtualMachine() const;
 
-    // Names of running prohibited applications.
     QStringList runningProhibitedApplications(const seb::settings::applications::ApplicationSettings &settings) const;
-    // Asks prohibited applications to quit, kills those that do not, and returns the names still running.
     QStringList terminateProhibitedApplications(const seb::settings::applications::ApplicationSettings &settings, int graceMs = 3000) const;
     bool isDebuggerAttached() const;
 

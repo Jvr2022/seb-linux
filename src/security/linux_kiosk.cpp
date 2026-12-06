@@ -124,7 +124,6 @@ bool holdsPrimaryDrmNode(qint64 pid)
     return false;
 }
 
-// Lists all Unix domain sockets of the network namespace through the sock_diag netlink interface.
 bool listUnixSockets(QList<UnixSocket> *sockets, QString *error)
 {
     const int fd = ::socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_SOCK_DIAG);

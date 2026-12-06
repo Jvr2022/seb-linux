@@ -107,7 +107,6 @@ QString normalizedProgramName(const QString &name)
     return base.toLower();
 }
 
-// Safe Exam Browser itself and the processes that started it (shell, kiosk compositor) are never prohibited.
 QSet<qint64> ownAncestry()
 {
     QSet<qint64> pids{getpid()};
@@ -331,7 +330,6 @@ void SecurityService::performCheck()
         if (error.isEmpty()) error = QStringLiteral("Display configuration validation failed.");
     }
     else if (const QStringList started = runningProhibitedApplications(applications_); !started.isEmpty()) {
-        // Like SEB on Windows and macOS, close the application and continue the exam.
         qWarning().noquote() << "Closing prohibited application started during the exam:" << started.join(QStringLiteral(", "));
         const QStringList survivors = terminateProhibitedApplications(applications_, 1000);
         if (!survivors.isEmpty())

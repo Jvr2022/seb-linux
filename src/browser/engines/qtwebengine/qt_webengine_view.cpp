@@ -190,8 +190,6 @@ QtWebEngineWebView::QtWebEngineWebView(QtWebEngineProfile *profile, QWidget *par
     connect(page, &QWebEnginePage::proxyAuthenticationRequired,
             this, &QtWebEngineWebView::proxyAuthenticationRequired);
 
-    // Camera, microphone and screen capture follow the exam configuration (browserMediaCapture*).
-    // Other permission requests keep Qt WebEngine's default behavior.
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     connect(page, &QWebEnginePage::permissionRequested, this, [this](QWebEnginePermission permission) {
         bool audio = false, video = false, screen = false;

@@ -11,26 +11,19 @@ namespace seb::security {
 struct KioskEnvironment
 {
     bool verified = false;
-    QString reason;                 // Why the environment is not a verified kiosk (empty when verified).
+    QString reason;
     qint64 compositorPid = -1;
     QString compositorExecutable;
     QString waylandSocketPath;
-    QString logindSessionPath;      // D-Bus object path of the compositor's logind session.
+    QString logindSessionPath;
     QHash<QString, QString> compositorEnvironment;
 };
 
 class LinuxKiosk
 {
 public:
-    // Inspects the Wayland connection of this process and the compositor that serves it.
     static KioskEnvironment detect();
-
-    // Describes every Wayland client of the kiosk compositor other than this process.
-    // A non-empty result means another program could capture or overlay the exam.
     static QStringList foreignClients(const KioskEnvironment &kiosk, QString *error = nullptr);
-
-    // Returns false when the logind session of the compositor is no longer the active session
-    // (for example after a switch to another virtual terminal).
     static bool sessionActive(const KioskEnvironment &kiosk, QString *error = nullptr);
 
     // Linux counterpart of the Windows cursor verification: the cursor theme used by this process,
