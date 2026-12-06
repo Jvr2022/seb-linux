@@ -8,7 +8,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QProcess>
 #include <QSet>
+#include <QStandardPaths>
 
 #include <cerrno>
 #include <cstring>
@@ -235,6 +237,55 @@ bool isSystemOwned(const QString &path)
     return info.st_uid == 0 && (info.st_mode & (S_IWGRP | S_IWOTH)) == 0;
 }
 
+QString inheritedTheme(const QString &themeDirectory)
+{
+    QFile file(themeDirectory + QStringLiteral("/index.theme"));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.startsWith(QStringLiteral("Inherits"), Qt::CaseInsensitive) && line.contains(QLatin1Char('=')))
+            return line.section(QLatin1Char('='), 1).section(QLatin1Char(','), 0, 0).trimmed();
+    }
+    return {};
+}
+
+// Mirrors the libXcursor search order used by wlroots, Qt and GTK.
+bool verifyCursorTheme(const QString &theme, const QString &origin, QString *error, int depth = 0)
+{
+    if (theme.isEmpty() || depth > 8) return true;
+    if (theme.contains(QLatin1Char('/')) || theme == QStringLiteral("..") || theme == QStringLiteral("."))
+        return fail(error, QStringLiteral("The cursor theme \"%1\" set by %2 is not a valid theme name.").arg(theme, origin));
+
+    const QString home = QDir::homePath();
+    for (const auto &directory : {home + QStringLiteral("/.local/share/icons"), home + QStringLiteral("/.icons"), home + QStringLiteral("/.cursors")}) {
+        const QString candidate = directory + QLatin1Char('/') + theme;
+        if (QFileInfo::exists(candidate + QStringLiteral("/cursors")) || QFileInfo::exists(candidate + QStringLiteral("/index.theme")))
+            return fail(error, QStringLiteral("The cursor theme \"%1\" (%2) is installed in the user directory %3. Exams require a system cursor theme; remove or rename it.")
+                .arg(theme, origin, candidate));
+    }
+
+    const QStringList systemDirectories = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("icons"), QStandardPaths::LocateDirectory)
+        + QStringList{QStringLiteral("/usr/share/pixmaps"), QStringLiteral("/usr/share/cursors/xorg-x11")};
+    for (const auto &directory : systemDirectories) {
+        if (directory.startsWith(home + QLatin1Char('/'))) continue;
+        const QString candidate = directory + QLatin1Char('/') + theme;
+        if (!QFileInfo(candidate).isDir()) continue;
+        for (const auto &path : {directory, candidate, candidate + QStringLiteral("/cursors")}) {
+            if (QFileInfo::exists(path) && !isSystemOwned(path))
+                return fail(error, QStringLiteral("The cursor theme \"%1\" (%2) at %3 is not owned by root or is writable by other users.").arg(theme, origin, path));
+        }
+        return verifyCursorTheme(inheritedTheme(candidate), origin, error, depth + 1);
+    }
+    return true; // Unknown themes fall back to the built-in cursor.
+}
+
+bool verifyCursorEnvironment(const QHash<QString, QString> &environment, const QString &origin, QString *error)
+{
+    if (!environment.value(QStringLiteral("XCURSOR_PATH")).isEmpty())
+        return fail(error, QStringLiteral("%1 uses a custom cursor search path (XCURSOR_PATH). Exams require the system cursor search path.").arg(origin));
+    return verifyCursorTheme(environment.value(QStringLiteral("XCURSOR_THEME"), QStringLiteral("default")), origin, error);
+}
+
 } // namespace
 
 KioskEnvironment LinuxKiosk::detect()
@@ -342,6 +393,28 @@ bool LinuxKiosk::sessionActive(const KioskEnvironment &kiosk, QString *error)
     const QVariant active = logindProperty(kiosk.logindSessionPath, QStringLiteral("Active"), &queryError);
     if (!active.isValid()) return fail(error, queryError);
     return active.toBool() || fail(error, QStringLiteral("The exam session is no longer the active session on this computer."));
+}
+
+bool LinuxKiosk::verifyCursorConfiguration(const KioskEnvironment *kiosk, QString *error)
+{
+    QHash<QString, QString> own;
+    for (const auto &variable : {QStringLiteral("XCURSOR_PATH"), QStringLiteral("XCURSOR_THEME")})
+        if (qEnvironmentVariableIsSet(variable.toLatin1().constData())) own.insert(variable, qEnvironmentVariable(variable.toLatin1().constData()));
+    if (!verifyCursorEnvironment(own, QStringLiteral("Safe Exam Browser"), error)) return false;
+    if (kiosk && !verifyCursorEnvironment(kiosk->compositorEnvironment, QStringLiteral("the kiosk compositor"), error)) return false;
+
+    // GTK and Qt's GNOME integration read the theme from GSettings.
+    const QString gsettings = QStandardPaths::findExecutable(QStringLiteral("gsettings"));
+    if (!gsettings.isEmpty()) {
+        QProcess process;
+        process.start(gsettings, {QStringLiteral("get"), QStringLiteral("org.gnome.desktop.interface"), QStringLiteral("cursor-theme")});
+        if (process.waitForFinished(2000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0) {
+            QString theme = QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+            if (theme.size() >= 2 && theme.startsWith(QLatin1Char('\'')) && theme.endsWith(QLatin1Char('\''))) theme = theme.mid(1, theme.size() - 2);
+            if (!verifyCursorTheme(theme, QStringLiteral("the desktop settings"), error)) return false;
+        }
+    }
+    return true;
 }
 
 } // namespace seb::security

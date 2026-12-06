@@ -32,6 +32,10 @@ public:
     // Returns false when the logind session of the compositor is no longer the active session
     // (for example after a switch to another virtual terminal).
     static bool sessionActive(const KioskEnvironment &kiosk, QString *error = nullptr);
+
+    // Linux counterpart of the Windows cursor verification: the cursor theme used by this process,
+    // the compositor and GTK must come from root-owned system directories, never from user directories.
+    static bool verifyCursorConfiguration(const KioskEnvironment *kiosk, QString *error = nullptr);
 };
 
 } // namespace seb::security

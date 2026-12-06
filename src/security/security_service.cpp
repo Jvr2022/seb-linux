@@ -115,8 +115,6 @@ bool SecurityService::validateSettings(const seb::settings::AppSettings &setting
     if (isDebuggerAttached()) return reject(error, QStringLiteral("A debugger is attached to Safe Exam Browser."));
     if (settings.Security.VirtualMachinePolicy == seb::settings::security::VirtualMachinePolicy::Deny && isVirtualMachine())
         return reject(error, QStringLiteral("This exam does not permit virtual machines."));
-    if (settings.Security.VerifyCursorConfiguration)
-        return reject(error, QStringLiteral("This exam requires cursor integrity verification, which is unavailable on Linux."));
     if (!settings.Service.IgnoreService && settings.Service.Policy == seb::settings::service::ServicePolicy::Mandatory)
         return reject(error, QStringLiteral("This exam requires a privileged SEB service, which is unavailable on Linux."));
     if (!settings.Service.IgnoreService && settings.Service.Policy == seb::settings::service::ServicePolicy::Optional &&
@@ -126,11 +124,17 @@ bool SecurityService::validateSettings(const seb::settings::AppSettings &setting
          settings.Service.DisableSignout || settings.Service.DisableTaskManager || settings.Service.DisableVmwareOverlay ||
          settings.Service.DisableWindowsUpdate || settings.Service.SetVmwareConfiguration))
         return reject(error, QStringLiteral("This exam requests privileged system restrictions that the Linux client cannot apply or restore."));
+    KioskEnvironment kiosk;
     if (requiresKiosk(settings)) {
-        const KioskEnvironment kiosk = LinuxKiosk::detect();
+        kiosk = LinuxKiosk::detect();
         if (!kiosk.verified)
             return reject(error, QStringLiteral("This exam requires an isolated exam desktop that blocks other applications and screen capture. "
                 "Log in on a text console (for example Ctrl+Alt+F3) and start the exam with safe-exam-browser-kiosk. Reason: %1").arg(kiosk.reason));
+    }
+    if (settings.Security.VerifyCursorConfiguration) {
+        QString cursorError;
+        if (!LinuxKiosk::verifyCursorConfiguration(kiosk.verified ? &kiosk : nullptr, &cursorError))
+            return reject(error, QStringLiteral("Cursor verification failed: %1").arg(cursorError));
     }
     if (settings.Security.DisableSessionChangeLockScreen)
         return reject(error, QStringLiteral("This exam requires control of the session-change lock screen, which is unavailable on Linux."));
