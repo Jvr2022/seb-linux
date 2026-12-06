@@ -4,6 +4,7 @@
 
 namespace seb::configuration::configuration_data::keys {
 
+inline constexpr int MACOS = 0;
 inline constexpr int WINDOWS = 1;
 
 namespace Applications {
@@ -43,6 +44,9 @@ inline const QString AllowPdfReaderToolbar = QStringLiteral("allowPDFReaderToolb
 inline const QString AllowPrint = QStringLiteral("allowPrint");
 inline const QString AllowSpellChecking = QStringLiteral("allowSpellCheck");
 inline const QString AllowUploads = QStringLiteral("allowUploads");
+inline const QString AllowCameraCapture = QStringLiteral("browserMediaCaptureCamera");
+inline const QString AllowMicrophoneCapture = QStringLiteral("browserMediaCaptureMicrophone");
+inline const QString AllowScreenCapture = QStringLiteral("browserMediaCaptureScreen");
 inline const QString CustomUserAgentDesktop = QStringLiteral("browserUserAgentWinDesktopModeCustom");
 inline const QString CustomUserAgentMobile = QStringLiteral("browserUserAgentWinTouchModeCustom");
 inline const QString DeleteCacheOnShutdown = QStringLiteral("removeBrowserProfile");

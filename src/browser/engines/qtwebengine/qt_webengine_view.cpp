@@ -12,6 +12,9 @@
 #include <QVariantMap>
 #include <QWebChannel>
 #include <QWebEnginePage>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QWebEnginePermission>
+#endif
 #include <QWebEngineView>
 #include <QWebEngineHistory>
 #include <QWebEngineNewWindowRequest>
@@ -186,6 +189,44 @@ QtWebEngineWebView::QtWebEngineWebView(QtWebEngineProfile *profile, QWidget *par
 
     connect(page, &QWebEnginePage::proxyAuthenticationRequired,
             this, &QtWebEngineWebView::proxyAuthenticationRequired);
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    connect(page, &QWebEnginePage::permissionRequested, this, [this](QWebEnginePermission permission) {
+        bool audio = false, video = false, screen = false;
+        switch (permission.permissionType()) {
+        case QWebEnginePermission::PermissionType::MediaAudioCapture: audio = true; break;
+        case QWebEnginePermission::PermissionType::MediaVideoCapture: video = true; break;
+        case QWebEnginePermission::PermissionType::MediaAudioVideoCapture: audio = video = true; break;
+        case QWebEnginePermission::PermissionType::DesktopVideoCapture: screen = true; break;
+        case QWebEnginePermission::PermissionType::DesktopAudioVideoCapture: screen = audio = true; break;
+        default: return;
+        }
+        if (mediaCaptureAllowed(audio, video, screen)) permission.grant();
+        else permission.deny();
+    });
+#else
+    connect(page, &QWebEnginePage::featurePermissionRequested, this, [this, page](const QUrl &origin, QWebEnginePage::Feature feature) {
+        bool audio = false, video = false, screen = false;
+        switch (feature) {
+        case QWebEnginePage::MediaAudioCapture: audio = true; break;
+        case QWebEnginePage::MediaVideoCapture: video = true; break;
+        case QWebEnginePage::MediaAudioVideoCapture: audio = video = true; break;
+        case QWebEnginePage::DesktopVideoCapture: screen = true; break;
+        case QWebEnginePage::DesktopAudioVideoCapture: screen = audio = true; break;
+        default: return;
+        }
+        page->setFeaturePermission(origin, feature, mediaCaptureAllowed(audio, video, screen)
+            ? QWebEnginePage::PermissionGrantedByUser : QWebEnginePage::PermissionDeniedByUser);
+    });
+#endif
+}
+
+bool QtWebEngineWebView::mediaCaptureAllowed(bool audio, bool video, bool screen) const
+{
+    return configured_ &&
+        (!audio || settings_.AllowMicrophoneCapture) &&
+        (!video || settings_.AllowCameraCapture) &&
+        (!screen || settings_.AllowScreenCapture);
 }
 
 QtWebEngineWebView::~QtWebEngineWebView()
@@ -252,6 +293,18 @@ void QtWebEngineWebView::configureBrowser(
             script.setSourceCode(QString::fromUtf8(source.readAll()));
             script.setInjectionPoint(QWebEngineScript::DocumentCreation);
             script.setWorldId(QWebEngineScript::ApplicationWorld);
+            script.setRunsOnSubFrames(true);
+            view_->page()->scripts().insert(script);
+        }
+    }
+    if (settings.AllowCameraCapture && settings.AllowMicrophoneCapture) {
+        QFile source(QStringLiteral(":/browser/content/MediaCapture.js"));
+        if (source.open(QIODevice::ReadOnly)) {
+            QWebEngineScript script;
+            script.setName(QStringLiteral("seb-media-capture"));
+            script.setSourceCode(QString::fromUtf8(source.readAll()));
+            script.setInjectionPoint(QWebEngineScript::DocumentCreation);
+            script.setWorldId(QWebEngineScript::MainWorld);
             script.setRunsOnSubFrames(true);
             view_->page()->scripts().insert(script);
         }

@@ -7,6 +7,7 @@
         <file alias="browser/content/BlockedPage.html">src/browser/content/BlockedPage.html</file>
         <file alias="browser/content/Clipboard.js">src/browser/content/Clipboard.js</file>
         <file alias="browser/content/PageZoom.js">src/browser/content/PageZoom.js</file>
+        <file alias="browser/content/MediaCapture.js">src/browser/content/MediaCapture.js</file>
         <file>assets/icons/safe-exam-browser.png</file>
         <file>assets/taskbar/about.svg</file>
         <file>assets/taskbar/audio_100.svg</file>

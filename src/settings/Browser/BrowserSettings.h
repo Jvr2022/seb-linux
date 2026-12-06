@@ -22,6 +22,9 @@ struct BrowserSettings
     bool AllowPdfReaderToolbar = false;
     bool AllowPrint = false;
     bool AllowSpellChecking = false;
+    bool AllowCameraCapture = false;
+    bool AllowMicrophoneCapture = false;
+    bool AllowScreenCapture = false;
     bool AllowUploads = false;
     QByteArray BrowserExamKeySalt;
     QString ConfigurationKey;

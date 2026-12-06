@@ -80,6 +80,10 @@ QtWebEngineProfile::QtWebEngineProfile(
         ? new QWebEngineProfile(this)
         : new QWebEngineProfile(storageName, this);
     defaultUserAgent_ = profile_->httpUserAgent();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    // Never remember permission decisions: each exam configuration decides camera and microphone access anew.
+    profile_->setPersistentPermissionsPolicy(QWebEngineProfile::PersistentPermissionsPolicy::AskEveryTime);
+#endif
     cacheTimeout_.setSingleShot(true);
     cacheTimeout_.setInterval(30000);
     connect(&cacheTimeout_, &QTimer::timeout, this, [this] {
@@ -164,6 +168,8 @@ void QtWebEngineProfile::setDownloadPath(const QString &path)
 
 void QtWebEngineProfile::setPdfViewerEnabled(bool enabled)
 {
+    // The built-in PDF viewer is a plugin: it only renders documents inline while plugins are enabled.
+    profile_->settings()->setAttribute(QWebEngineSettings::PluginsEnabled, enabled);
     profile_->settings()->setAttribute(QWebEngineSettings::PdfViewerEnabled, enabled);
 }
 

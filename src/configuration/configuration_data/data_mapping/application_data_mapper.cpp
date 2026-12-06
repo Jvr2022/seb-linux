@@ -13,9 +13,13 @@ void ApplicationDataMapper::map(const QString &key, const QVariant &value, seb::
     for (const QVariant &entry : value.toList()) {
         if (!isMap(entry)) continue;
         const QVariantMap raw = entry.toMap();
-        const bool isWindowsProcess = isInteger(raw.value(keys::Applications::OperatingSystem)) &&
-                                      integer(raw.value(keys::Applications::OperatingSystem)) == keys::WINDOWS;
-        if (!isWindowsProcess) continue;
+        const bool hasOperatingSystem = isInteger(raw.value(keys::Applications::OperatingSystem));
+        const int operatingSystem = hasOperatingSystem ? integer(raw.value(keys::Applications::OperatingSystem)) : -1;
+        const bool isWindowsProcess = operatingSystem == keys::WINDOWS;
+        // Prohibited applications of both platforms apply on Linux: their Windows and macOS names
+        // are matched against Linux program names by SecurityService.
+        const bool isProhibitedProcess = isWindowsProcess || operatingSystem == keys::MACOS;
+        if (key == keys::Applications::Blacklist ? !isProhibitedProcess : !isWindowsProcess) continue;
 
         if (key == keys::Applications::Blacklist) {
             const bool isActive = isBoolean(raw.value(keys::Applications::Active)) &&

@@ -1,10 +1,12 @@
 #pragma once
 
+#include <QMap>
 #include <QObject>
 #include <QProcess>
 #include <QStringList>
 #include <QTimerEvent>
 #include "settings/AppSettings.h"
+#include "security/linux_kiosk.h"
 
 namespace seb::security {
 
@@ -18,6 +20,9 @@ public:
     bool validateSettings(const seb::settings::AppSettings &settings, QString *error = nullptr) const;
     bool configure(const seb::settings::AppSettings &settings, QString *error = nullptr);
     bool isVirtualMachine() const;
+
+    QStringList runningProhibitedApplications(const seb::settings::applications::ApplicationSettings &settings) const;
+    QStringList terminateProhibitedApplications(const seb::settings::applications::ApplicationSettings &settings, int graceMs = 3000) const;
     bool isDebuggerAttached() const;
 
     void startMonitoring();
@@ -29,15 +34,22 @@ protected:
 signals:
     void secureViolationDetected(const QString &reason);
 
+private slots:
+    void handleLoginSessionChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
+
 private:
+    static bool requiresKiosk(const seb::settings::AppSettings &settings);
+    void reportViolation(const QString &reason);
     void performCheck();
     bool validateDisplay(const seb::settings::monitoring::DisplaySettings &settings, QString *error) const;
-    QStringList detectProhibitedProcesses(const seb::settings::applications::ApplicationSettings &settings) const;
+    QMap<qint64, QString> findProhibitedProcesses(const seb::settings::applications::ApplicationSettings &settings) const;
     seb::settings::monitoring::DisplaySettings display_;
     seb::settings::security::SecuritySettings security_;
     seb::settings::applications::ApplicationSettings applications_;
     bool alwaysOnRequired_ = false;
     bool violationReported_ = false;
+    bool kioskRequired_ = false;
+    KioskEnvironment kiosk_;
     int timerId_ = -1;
     QProcess idleInhibitor_;
 };

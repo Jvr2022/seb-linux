@@ -32,7 +32,7 @@ if(SEB_FORCE_QTWEBENGINE AND SEB_FORCE_WEBKITGTK)
     message(FATAL_ERROR "SEB_FORCE_QTWEBENGINE and SEB_FORCE_WEBKITGTK cannot be used together.")
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Xml PrintSupport)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Xml PrintSupport DBus)
 
 set(qtwebengine_available FALSE)
 find_package(Qt6 QUIET COMPONENTS WebEngineCore WebEngineWidgets)
@@ -188,6 +188,7 @@ set(SEB_SOURCES
     src/ui/runtime_window.cpp
     src/ui/seb_taskbar.cpp
     src/seb_session.cpp
+    src/security/linux_kiosk.cpp
     src/security/security_service.cpp
     src/security/session_integrity_store.cpp
     src/server/parser.cpp
@@ -405,6 +406,7 @@ set(SEB_HEADERS
     src/ui/runtime_window.h
     src/ui/seb_taskbar.h
     src/seb_session.h
+    src/security/linux_kiosk.h
     src/security/security_service.h
     src/security/session_integrity_store.h
     src/server/contracts/server_response.h
@@ -445,6 +447,7 @@ target_link_libraries(safe-exam-browser PRIVATE
     Qt6::PrintSupport
     Qt6::Network
     Qt6::Xml
+    Qt6::DBus
     z
     crypto
 )
@@ -467,6 +470,7 @@ target_link_libraries(safe-exam-browser PRIVATE ${LIBSECRET_LIBRARIES})
 include(GNUInstallDirs)
 
 install(TARGETS safe-exam-browser RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(PROGRAMS packaging/linux/safe-exam-browser-kiosk DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES packaging/linux/safe-exam-browser.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES packaging/linux/safe-exam-browser.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages)
 install(FILES packaging/linux/safe-exam-browser.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
