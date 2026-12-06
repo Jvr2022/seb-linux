@@ -168,6 +168,8 @@ void QtWebEngineProfile::setDownloadPath(const QString &path)
 
 void QtWebEngineProfile::setPdfViewerEnabled(bool enabled)
 {
+    // The built-in PDF viewer is a plugin: it only renders documents inline while plugins are enabled.
+    profile_->settings()->setAttribute(QWebEngineSettings::PluginsEnabled, enabled);
     profile_->settings()->setAttribute(QWebEngineSettings::PdfViewerEnabled, enabled);
 }
 
